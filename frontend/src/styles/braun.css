@@ -393,105 +393,130 @@
     inset 0 2px 4px rgba(0, 0, 0, 0.65);
 }
 
-/* Glazed Ceramic Bezel — vertical outer wall + single inward-sloping cone */
+/* =====================================================================
+   CYBER-MECHANICAL CNC HARDWARE DIAL BEZEL & IGNITION CORE (V3)
+   Anisotropic Lathe-Turned Stainless Steel + Sandblasted Gunmetal Step
+   ===================================================================== */
 .dial-bezel {
   position: relative;
   background:
-    radial-gradient(closest-side circle at 50% 50%,
-      rgba(40, 37, 30, 0.16) calc(100% - 13px),
-      rgba(40, 37, 30, 0.0) calc(100% - 8.5px),
-      rgba(255, 255, 255, 0.0) calc(100% - 2.6px),
-      rgba(255, 255, 255, 0.85) calc(100% - 1.4px),
-      rgba(255, 255, 255, 0.0) 100%),
-    conic-gradient(from 0deg at 50% 50%,
-      #e4e1d8 0deg,
-      #eeebe3 45deg,
-      #f7f5ef 90deg,
-      #fdfcf8 135deg,
-      #f6f4ee 180deg,
-      #e7e4db 225deg,
-      #d9d5ca 270deg,
-      #d2cec2 315deg,
-      #e4e1d8 360deg);
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.055) 0px 0.7px,
+      rgba(0, 0, 0, 0.065) 0.7px 1.4px,
+      transparent 1.4px 2.4px
+    ),
+    radial-gradient(
+      closest-side circle at 50% 50%,
+      rgba(10, 12, 15, 0.62) calc(100% - 17px),
+      rgba(10, 12, 15, 0.0) calc(100% - 11px),
+      rgba(255, 255, 255, 0.0) calc(100% - 3.5px),
+      rgba(255, 255, 255, 0.72) calc(100% - 1.6px),
+      rgba(35, 38, 44, 0.65) 100%
+    ),
+    conic-gradient(
+      from 0deg at 50% 50%,
+      #aeb3bc 0deg,
+      #6c717a 32deg,
+      #4f545d 52deg,
+      #858b95 82deg,
+      #d4d8df 112deg,
+      #f3f5f8 134deg,
+      #c4c8d0 156deg,
+      #737882 188deg,
+      #4b5059 222deg,
+      #7b808a 258deg,
+      #cfd3da 292deg,
+      #f7f8fa 316deg,
+      #d5d9e0 338deg,
+      #aeb3bc 360deg
+    );
   border: none;
   box-shadow:
-    -1px -1px 0 0.5px rgba(255, 255, 255, 0.75),
-    0.8px 1.8px 0 0.4px #bcb7aa,
-    1.4px 3px 0 0.2px rgba(150, 144, 130, 0.55),
-    2px 4px 4px rgba(30, 28, 22, 0.28),
-    4px 10px 20px rgba(30, 28, 22, 0.20),
-    0 16px 30px rgba(30, 28, 22, 0.12);
+    -1px -1px 0 0.6px rgba(255, 255, 255, 0.85),
+    0.9px 1.8px 0 0.6px #585c64,
+    1.6px 3.2px 0 0.4px rgba(38, 40, 45, 0.65),
+    2px 5px 7px rgba(22, 22, 20, 0.44),
+    5px 12px 22px rgba(22, 22, 20, 0.28),
+    0 18px 34px rgba(22, 22, 20, 0.16);
 }
 
 .dial-bezel::before {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: 0.5px;
   border-radius: 9999px;
-  padding: 1.2px;
-  background: conic-gradient(from 0deg,
-      rgba(255, 255, 255, 0.85) 0deg,
-      rgba(255, 255, 255, 0.35) 90deg,
-      rgba(255, 255, 255, 0.10) 135deg,
-      rgba(255, 255, 255, 0.35) 180deg,
-      rgba(255, 255, 255, 0.85) 270deg,
-      rgba(255, 255, 255, 1) 315deg,
-      rgba(255, 255, 255, 0.85) 360deg);
+  padding: 1.4px;
+  background: conic-gradient(
+    from 0deg,
+    rgba(255, 255, 255, 0.72) 0deg,
+    rgba(255, 255, 255, 0.18) 65deg,
+    rgba(255, 255, 255, 0.62) 135deg,
+    rgba(255, 255, 255, 0.14) 225deg,
+    rgba(255, 255, 255, 0.98) 315deg,
+    rgba(255, 255, 255, 0.72) 360deg
+  );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
 }
 
-.dial-bezel::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  padding: 13px;
+.dial-gunmetal-step {
   background:
-    radial-gradient(ellipse 46% 34% at 76% 80%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.35) 45%, rgba(255, 255, 255, 0) 75%),
-    radial-gradient(ellipse 30% 16% at 24% 16%, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(ellipse 22% 12% at 88% 34%, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0) 70%);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-  pointer-events: none;
+    repeating-radial-gradient(
+      circle at 50% 50%,
+      rgba(255, 255, 255, 0.025) 0px 0.8px,
+      rgba(0, 0, 0, 0.14) 0.8px 1.6px
+    ),
+    conic-gradient(
+      from 0deg at 50% 50%,
+      #25282e 0deg,
+      #16181c 55deg,
+      #2e3239 135deg,
+      #15171b 225deg,
+      #353a42 315deg,
+      #25282e 360deg
+    );
+  padding: 6.5px;
+  box-shadow:
+    inset 2px 3px 6px rgba(0, 0, 0, 0.92),
+    inset -1.5px -1.5px 3px rgba(255, 255, 255, 0.14),
+    0 0 0 1px rgba(10, 11, 14, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* Crystal seat: thin dark enamel step where the ceramic cone drops to the glass */
 .dial-chamfer {
-  background: conic-gradient(from 0deg,
-      #2c2d29 0deg,
-      #3b3c37 135deg,
-      #2c2d29 225deg,
-      #1c1d1a 315deg,
-      #2c2d29 360deg);
-  padding: 2px;
+  background: conic-gradient(
+    from 0deg,
+    #7c818b 0deg,
+    #32363d 55deg,
+    #cfd3db 135deg,
+    #383c44 225deg,
+    #eef0f4 315deg,
+    #7c818b 360deg
+  );
+  padding: 2.2px;
   box-shadow:
-    0 0 0 0.6px rgba(120, 114, 100, 0.55),
-    inset 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+    0 1px 3px rgba(0, 0, 0, 0.85),
+    inset 0 0 0 0.6px rgba(255, 255, 255, 0.42);
 }
 
 .dial-well {
   background:
-    radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 42%),
-    /* Soft centre cap hides sunburst convergence */
-    radial-gradient(circle at 50% 50%, #1d1f1c 0%, rgba(29, 31, 28, 0.85) 18%, rgba(29, 31, 28, 0) 38%),
-    /* Guilloché sunburst dial texture */
-    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.024) 0deg 0.45deg, rgba(0, 0, 0, 0) 0.45deg 1.2deg),
-    /* Faint concentric snailing */
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 3px, rgba(255, 255, 255, 0.012) 3px 4px),
-    radial-gradient(circle at 50% 44%, #232522 0%, #171817 66%, #0e0f0e 100%);
+    radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0) 40%),
+    repeating-conic-gradient(from 0deg at 50% 50%, rgba(255, 255, 255, 0.022) 0deg 0.5deg, rgba(0, 0, 0, 0) 0.5deg 1.5deg),
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 3px, rgba(255, 255, 255, 0.014) 3px 4px),
+    radial-gradient(circle at 50% 48%, #181a1e 0%, #101215 64%, #08090b 100%);
   box-shadow:
-    inset 5px 7px 16px rgba(0, 0, 0, 0.9),
-    inset 0 2px 6px rgba(0, 0, 0, 0.85),
+    inset 6px 8px 18px rgba(0, 0, 0, 0.94),
+    inset 0 2px 6px rgba(0, 0, 0, 0.88),
     inset -2px -2px 6px rgba(255, 255, 255, 0.05),
-    inset 0 0 0 1.5px #101110,
-    0 0 0 1px rgba(0, 0, 0, 0.42);
+    inset 0 0 0 1.5px #0b0c0e,
+    0 0 0 1px rgba(0, 0, 0, 0.55);
 }
 
-/* Domed sapphire crystal overlay: crescent reflection + edge refraction darkening */
+/* Domed sapphire crystal overlay: tactical AR reflection + edge refraction darkening */
 .dial-well::after {
   content: "";
   position: absolute;
@@ -500,72 +525,75 @@
   pointer-events: none;
   z-index: 40;
   background:
-    radial-gradient(ellipse 92% 62% at 34% 6%, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 52%, rgba(255, 255, 255, 0) 53%),
-    radial-gradient(ellipse 60% 30% at 70% 98%, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 70%),
-    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 64%, rgba(0, 0, 0, 0.28) 92%, rgba(0, 0, 0, 0.45) 100%);
+    linear-gradient(132deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.025) 26%, rgba(255, 255, 255, 0) 31%),
+    radial-gradient(ellipse 84% 50% at 32% 6%, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(255, 255, 255, 0) 52%),
+    radial-gradient(circle at 50% 50%, rgba(0, 0, 0, 0) 64%, rgba(0, 0, 0, 0.34) 90%, rgba(0, 0, 0, 0.56) 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.035),
-    inset 0 -1px 1.5px rgba(255, 255, 255, 0.07),
-    inset 0 3px 6px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.08),
+    inset 0 3px 7px rgba(0, 0, 0, 0.45);
 }
 
-/* Precision Machined Ignition Switch Assembly */
+/* Precision Cyber-Mechanical CNC Ignition Switch Assembly */
 .ignition-socket {
-  background: radial-gradient(circle at 50% 35%, #262825 0%, #151715 68%, #0d0e0d 100%);
-  border: 1px solid #353832;
+  background: radial-gradient(circle at 50% 35%, #23262c 0%, #131519 68%, #0a0b0d 100%);
+  border: 1.5px solid #444850;
   box-shadow:
-    0 14px 30px rgba(0, 0, 0, 0.72),
-    0 0 0 5px rgba(0, 0, 0, 0.28),
-    inset 0 1.5px 3px rgba(255, 255, 255, 0.08),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.85);
+    0 14px 32px rgba(0, 0, 0, 0.85),
+    0 0 0 6px rgba(8, 9, 11, 0.62),
+    inset 0 1.5px 3px rgba(255, 255, 255, 0.14),
+    inset 0 -3px 7px rgba(0, 0, 0, 0.92);
   position: relative;
 }
 
 .ignition-bezel-ring {
   background:
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1px, rgba(255, 255, 255, 0.04) 1px 1.6px),
-    conic-gradient(from 0deg,
-      #252723 0deg,
-      #1a1c19 45deg,
-      #2a2c28 95deg,
-      #55584f 135deg,
-      #2a2c28 175deg,
-      #181a17 225deg,
-      #2c2e2a 272deg,
-      #6a6d63 315deg,
-      #252723 360deg);
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1.2px, rgba(255, 255, 255, 0.06) 1.2px 1.8px),
+    conic-gradient(
+      from 0deg,
+      #7c8088 0deg,
+      #3c4047 45deg,
+      #b8bcc4 95deg,
+      #eff1f4 135deg,
+      #666a72 180deg,
+      #2c2f35 225deg,
+      #9ca0a8 275deg,
+      #e8eaee 315deg,
+      #7c8088 360deg
+    );
   box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.2),
-    0 2px 6px rgba(0, 0, 0, 0.65);
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.45),
+    inset 0 -1.5px 2px rgba(0, 0, 0, 0.65),
+    0 3px 8px rgba(0, 0, 0, 0.78);
 }
 
 .ignition-light-ring {
   box-shadow:
-    0 0 14px rgba(232, 76, 30, 0.45),
-    inset 0 0 6px rgba(255, 138, 92, 0.4);
-  border: 1.5px solid rgba(255, 126, 82, 0.82);
+    0 0 16px rgba(255, 32, 48, 0.52),
+    inset 0 0 7px rgba(255, 90, 96, 0.45);
+  border: 1.5px solid rgba(255, 58, 72, 0.9);
   transition: border-color 260ms ease, box-shadow 260ms ease;
 }
 
 .ignition-socket.is-running .ignition-light-ring {
-  border-color: rgba(91, 214, 138, 0.72);
+  border-color: rgba(48, 224, 122, 0.82);
   box-shadow:
-    0 0 14px rgba(91, 214, 138, 0.32),
-    inset 0 0 6px rgba(91, 214, 138, 0.28);
+    0 0 16px rgba(48, 224, 122, 0.4),
+    inset 0 0 7px rgba(100, 255, 165, 0.32);
 }
 
 .ignition-socket.is-running:hover .ignition-light-ring {
-  border-color: rgba(255, 106, 61, 0.78);
+  border-color: rgba(255, 68, 78, 0.85);
   box-shadow:
-    0 0 16px rgba(232, 76, 30, 0.42),
-    inset 0 0 6px rgba(255, 106, 61, 0.35);
+    0 0 18px rgba(255, 36, 52, 0.48),
+    inset 0 0 7px rgba(255, 96, 104, 0.38);
 }
 
 .ignition-socket.is-stopping .ignition-light-ring {
-  border-color: rgba(255, 106, 61, 0.88);
+  border-color: rgba(255, 68, 78, 0.92);
   box-shadow:
-    0 0 20px rgba(232, 76, 30, 0.58),
-    inset 0 0 10px rgba(255, 106, 61, 0.48);
+    0 0 22px rgba(255, 36, 52, 0.65),
+    inset 0 0 10px rgba(255, 108, 114, 0.5);
 }
 
 .ignition-socket.is-stopping .power-btn-core {
@@ -573,30 +601,28 @@
 }
 
 @keyframes ignitionBreath {
-
   0%,
   100% {
-    box-shadow: 0 0 12px rgba(232, 76, 30, 0.38), inset 0 0 6px rgba(255, 140, 96, 0.38);
+    box-shadow: 0 0 12px rgba(255, 30, 46, 0.42), inset 0 0 6px rgba(255, 110, 116, 0.38);
   }
-
   50% {
-    box-shadow: 0 0 22px rgba(255, 106, 61, 0.68), inset 0 0 10px rgba(255, 165, 122, 0.58);
+    box-shadow: 0 0 24px rgba(255, 38, 56, 0.78), inset 0 0 10px rgba(255, 148, 152, 0.62);
   }
 }
 
 .ignition-socket:not(.is-running) .ignition-light-ring {
-  animation: ignitionBreath 2.8s ease-in-out infinite;
+  animation: ignitionBreath 2.6s ease-in-out infinite;
 }
 
 .power-btn-core {
   background:
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1.6px, rgba(255, 240, 230, 0.045) 1.6px 2.2px),
-    radial-gradient(circle at 36% 24%, rgba(255, 216, 192, 0.34) 0%, rgba(255, 106, 61, 0) 44%),
-    radial-gradient(circle at 50% 42%, #ff6b3d 0%, #e84c1e 58%, #b9330c 100%);
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1.6px, rgba(255, 220, 224, 0.04) 1.6px 2.2px),
+    radial-gradient(circle at 34% 22%, rgba(255, 210, 214, 0.38) 0%, rgba(255, 40, 56, 0) 42%),
+    radial-gradient(circle at 50% 42%, #ff3342 0%, #d91424 56%, #7d0610 100%);
   box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.55),
-    inset 0 1.5px 2px rgba(255, 232, 218, 0.62),
-    inset 0 -3px 6px rgba(110, 22, 0, 0.55);
+    0 6px 18px rgba(0, 0, 0, 0.68),
+    inset 0 2px 2.5px rgba(255, 218, 222, 0.68),
+    inset 0 -4px 8px rgba(72, 4, 10, 0.72);
   position: relative;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, background 200ms ease;
 }
@@ -606,21 +632,21 @@
   position: absolute;
   inset: 5px;
   border-radius: 9999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 210, 214, 0.32);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.28);
   pointer-events: none;
 }
 
 .power-btn-core:hover {
-  transform: scale(1.03);
+  transform: scale(1.028);
   background:
-    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1.6px, rgba(255, 240, 230, 0.05) 1.6px 2.2px),
-    radial-gradient(circle at 36% 24%, rgba(255, 228, 206, 0.44) 0%, rgba(255, 106, 61, 0) 46%),
-    radial-gradient(circle at 50% 42%, #ff794e 0%, #ef5425 58%, #c43910 100%);
+    repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0) 0px 1.6px, rgba(255, 224, 228, 0.05) 1.6px 2.2px),
+    radial-gradient(circle at 34% 22%, rgba(255, 228, 232, 0.48) 0%, rgba(255, 48, 62, 0) 46%),
+    radial-gradient(circle at 50% 42%, #ff4554 0%, #e81b2c 56%, #8f0a16 100%);
   box-shadow:
-    0 10px 24px rgba(232, 76, 30, 0.5),
-    inset 0 1.5px 2.5px rgba(255, 240, 228, 0.72),
-    inset 0 -3px 6px rgba(110, 22, 0, 0.48);
+    0 10px 26px rgba(255, 28, 46, 0.52),
+    inset 0 2px 3px rgba(255, 236, 238, 0.78),
+    inset 0 -4px 8px rgba(72, 4, 10, 0.64);
 }
 
 .power-btn-core:active {
@@ -1416,6 +1442,7 @@
     border-radius 240ms ease,
     box-shadow 260ms ease;
 }
+
 .morph-dock.is-open {
   width: 316px;
   height: calc(100% - 28px);
@@ -1425,6 +1452,7 @@
     0 3px 8px rgba(25, 25, 24, 0.1),
     inset 0 1px 0 rgba(255, 255, 255, 0.98);
 }
+
 .morph-body {
   opacity: 0;
   transform: translateY(-6px);
@@ -1433,56 +1461,100 @@
     opacity 180ms ease,
     transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
 .morph-dock.is-open .morph-body {
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
   transition-delay: 80ms;
 }
+
 .morph-chevron {
   transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
 .morph-dock.is-open .morph-chevron {
   transform: rotate(180deg);
 }
 
 @keyframes sonarPulse {
-  0% { r: 7.5; opacity: 0.8; stroke-width: 2; }
-  100% { r: 27; opacity: 0; stroke-width: 0.4; }
+  0% {
+    r: 7.5;
+    opacity: 0.8;
+    stroke-width: 2;
+  }
+
+  100% {
+    r: 27;
+    opacity: 0;
+    stroke-width: 0.4;
+  }
 }
-.beacon-pulse { animation: sonarPulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite; }
+
+.beacon-pulse {
+  animation: sonarPulse 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
 
 @keyframes arcDashFlow {
-  from { stroke-dashoffset: 24; }
-  to { stroke-dashoffset: 0; }
-}
-.chain-arc-flow { animation: arcDashFlow 1.05s linear infinite; }
+  from {
+    stroke-dashoffset: 24;
+  }
 
-.country-plate { transition: fill 160ms ease, opacity 160ms ease; }
-.country-plate.has-nodes:hover { fill: url(#ceramic-land-hover); }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.chain-arc-flow {
+  animation: arcDashFlow 1.05s linear infinite;
+}
+
+.country-plate {
+  transition: fill 160ms ease, opacity 160ms ease;
+}
+
+.country-plate.has-nodes:hover {
+  fill: url(#ceramic-land-hover);
+}
+
 .country-flag-layer {
   transition: opacity 180ms ease, filter 180ms ease;
   filter: saturate(0.82) contrast(0.96);
 }
+
 .country-flag-layer:hover {
   opacity: 0.92 !important;
   filter: saturate(0.98) contrast(1);
 }
 
-.map-beacon { cursor: pointer; }
+.map-beacon {
+  cursor: pointer;
+}
+
 .map-beacon .beacon-cap {
   transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
   transform-box: fill-box;
   transform-origin: center;
 }
-.map-beacon:hover .beacon-cap { transform: scale(1.15); }
-.map-beacon:hover .beacon-tag-bg { stroke: #191918; fill: #1b1c19; }
-.map-beacon:hover .beacon-tag-text { fill: #f7f6f1; }
+
+.map-beacon:hover .beacon-cap {
+  transform: scale(1.15);
+}
+
+.map-beacon:hover .beacon-tag-bg {
+  stroke: #191918;
+  fill: #1b1c19;
+}
+
+.map-beacon:hover .beacon-tag-text {
+  fill: #f7f6f1;
+}
 
 #map-camera {
   transform-origin: 0px 0px;
   transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
 .beacon-inner {
   transform-origin: 0px 0px;
   transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -1493,4 +1565,156 @@
   color: #f4f3ee;
   border: 1px solid #3c3e38;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+}
+
+/* =====================================================================
+   CYBER-MECHANICAL USB PROFILES DECK (Braun Warm Ceramic + 1:1 Relics)
+   ===================================================================== */
+.usb-bay-col {
+  position: relative;
+  width: 138px;
+  height: 100%;
+  min-height: 0;
+  flex-shrink: 0;
+}
+
+.usb-slide-cavity {
+  position: absolute;
+  inset: 0 0 44px 0;
+  border-radius: 13px 13px 0 0;
+  background: linear-gradient(175deg, #d2cfc4 0%, #dcdad0 48%, #e4e2d9 100%);
+  border: 1px solid #b8b5a8;
+  border-bottom: none;
+  border-right-color: #f4f3ed;
+  box-shadow:
+    inset 2px 4px 10px rgba(32, 30, 24, 0.22),
+    inset -1.5px 0 4px rgba(255, 255, 255, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+  overflow: hidden;
+}
+
+.usb-slide-cavity.is-bay-active {
+  border-color: #c29696;
+  background:
+    radial-gradient(ellipse 76% 42% at 50% 68%, rgba(255, 26, 46, 0.14) 0%, rgba(220, 20, 38, 0.04) 55%, transparent 78%),
+    linear-gradient(175deg, #d0cbc4 0%, #dad5ce 48%, #e2ddd7 100%);
+  box-shadow:
+    inset 2px 4px 10px rgba(35, 22, 22, 0.24),
+    inset 0 -14px 20px rgba(255, 32, 48, 0.10),
+    0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.usb-slide-cavity.is-bay-exit {
+  border-color: #9cb8a8;
+  background:
+    radial-gradient(ellipse 72% 38% at 50% 64%, rgba(31, 168, 88, 0.10) 0%, transparent 72%),
+    linear-gradient(175deg, #cdd2cd 0%, #d8ddd7 48%, #e0e5df 100%);
+}
+
+.usb-slide-cavity::before,
+.usb-slide-cavity::after {
+  content: "";
+  position: absolute;
+  top: 25px;
+  bottom: 10px;
+  width: 2.5px;
+  border-radius: 99px;
+  background: linear-gradient(90deg, rgba(30, 28, 22, 0.16) 0%, rgba(255, 255, 255, 0.58) 100%);
+  pointer-events: none;
+}
+
+.usb-slide-cavity::before {
+  left: 10px;
+}
+
+.usb-slide-cavity::after {
+  right: 10px;
+}
+
+.usb-slide-cavity::after {
+  right: 11px;
+}
+
+.usb-stick-unit {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  width: auto;
+  height: min(608px, calc(100% - 76px));
+  aspect-ratio: 180 / 960;
+  transform: translateX(-50%) translateY(0px);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 220ms ease;
+  filter: drop-shadow(0 5px 8px rgba(24, 22, 18, 0.36));
+}
+
+.usb-stick-unit:hover:not(.is-active) {
+  transform: translateX(-50%) translateY(6px);
+  filter: drop-shadow(0 7px 11px rgba(24, 22, 18, 0.44));
+}
+
+.usb-stick-unit.is-active {
+  transform: translateX(-50%) translateY(48px);
+  filter: drop-shadow(0 4px 10px rgba(255, 24, 42, 0.22)) drop-shadow(0 4px 7px rgba(24, 22, 18, 0.40));
+}
+
+.usb-dock-bulkhead {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 48px;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(180deg, #f3f2ec 0%, #e7e5dc 52%, #dcdad0 100%);
+  border: 1px solid #bab7aa;
+  border-top: 1.5px solid #9e9b8f;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    0 -2px 8px rgba(32, 30, 24, 0.12),
+    0 2px 4px rgba(32, 30, 24, 0.08);
+}
+
+.usb-telemetry-panel {
+  background:
+    repeating-linear-gradient(0deg, transparent 0px 15px, rgba(25, 25, 24, 0.022) 15px 16px),
+    linear-gradient(168deg, #efede5 0%, #e6e4db 54%, #dedcd2 100%);
+  border: 1px solid #bebbb0;
+  border-top-color: #faf9f5;
+  border-left-color: #f4f3ed;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.88),
+    inset 1px 2px 6px rgba(32, 30, 24, 0.12),
+    0 2px 6px rgba(32, 30, 24, 0.08);
+}
+
+.braun-oled-screen {
+  background:
+    repeating-linear-gradient(0deg, transparent 0px 3px, rgba(255, 255, 255, 0.018) 3px 4px),
+    linear-gradient(175deg, #1b1d22 0%, #131519 60%, #0f1114 100%);
+  border: 1px solid #9c998e;
+  border-bottom-color: #f4f3ed;
+  border-right-color: #efede6;
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.usb-programmer-drawer {
+  background: linear-gradient(165deg, #f8f7f2 0%, #eceae2 100%);
+  border: 1.5px solid #b8b5a8;
+  clip-path: polygon(16px 0, calc(100% - 28px) 0, 100% 28px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 16px);
+  box-shadow: 0 18px 42px rgba(25, 25, 24, 0.32);
+}
+
+.usb-rack-scroll::-webkit-scrollbar {
+  height: 5px;
+}
+
+.usb-rack-scroll::-webkit-scrollbar-track {
+  background: rgba(25, 25, 24, 0.05);
+  border-radius: 9999px;
+}
+
+.usb-rack-scroll::-webkit-scrollbar-thumb {
+  background: #b8b5a8;
+  border-radius: 9999px;
 }

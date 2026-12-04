@@ -36,6 +36,7 @@ pub fn run_web() {
     let engine_for_shutdown = engine.clone();
     let engine_for_events = engine.clone();
     let rt_for_events = rt_handle.clone();
+    let rt_for_exit = rt_handle.clone();
     tray::spawn_tray(engine.clone(), rt_handle.clone());
 
     tauri::Builder::default()
@@ -93,13 +94,16 @@ pub fn run_web() {
             commands::trigger_elevate,
             commands::hide_to_tray,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running VP429 Tauri application");
-
-    tray::remove_tray_icon();
-    rt.block_on(async move {
-        engine_for_shutdown.shutdown().await;
-    });
+        .build(tauri::generate_context!())
+        .expect("error while building VP429 Tauri application")
+        .run(move |_app_handle, event| {
+            if let tauri::RunEvent::Exit = event {
+                tray::remove_tray_icon();
+                rt_for_exit.block_on(async {
+                    engine_for_shutdown.shutdown().await;
+                });
+            }
+        });
 }
 
 /// Runs the Pure Rust + GPUI ultra-low-memory Lite desktop edition.

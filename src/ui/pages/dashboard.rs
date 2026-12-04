@@ -1414,7 +1414,7 @@ impl MainView {
                                                                                 Ok(Ok(())) => {
                                                                                     let _ = rt
                                                                                         .spawn(async move {
-                                                                                            eng.stop().await;
+                                                                                            eng.shutdown().await;
                                                                                         })
                                                                                         .await;
                                                                                     let _ = cx.update(|cx| cx.quit());

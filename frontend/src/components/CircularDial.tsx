@@ -29,6 +29,104 @@ interface CircularDialProps {
 const LAUNCH_DUR = 1550;
 const STOP_DUR = 920;
 
+const BEZEL_SCREW_ANGLES = [22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5];
+
+const DIAL_GL_VS = `
+  attribute vec2 a_pos;
+  varying vec2 v_uv;
+  void main() {
+    v_uv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }
+`;
+
+const DIAL_GL_FS = `
+  precision highp float;
+  varying vec2 v_uv;
+  uniform float u_time;
+  uniform float u_activity;
+  uniform float u_isRunning;
+  uniform float u_speedNorm;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    mat2 r = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      v += a * vnoise(p);
+      p = r * p * 2.05 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
+  float ridged(vec2 p) {
+    float v = 0.0, a = 0.55;
+    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 4; i++) {
+      float n = 1.0 - abs(vnoise(p) * 2.0 - 1.0);
+      v += a * n * n;
+      p = r * p * 2.15 + vec2(3.1, 5.4);
+      a *= 0.5;
+    }
+    return v;
+  }
+  void main() {
+    vec2 p = (v_uv - 0.5) * 2.0;
+    float r = length(p);
+    float ringMask = smoothstep(0.54, 0.68, r) * smoothstep(0.95, 0.78, r);
+    if (ringMask < 0.005) { gl_FragColor = vec4(0.0); return; }
+
+    float t = u_time;
+    float ca = cos(t * 0.32), sa = sin(t * 0.32);
+    vec2 rp = mat2(ca, -sa, sa, ca) * p;
+    float ca2 = cos(-t * 0.21), sa2 = sin(-t * 0.21);
+    vec2 rp2 = mat2(ca2, -sa2, sa2, ca2) * p;
+
+    vec2 warp = vec2(
+      fbm(rp * 2.6 + vec2(t * 0.18, -t * 0.14)),
+      fbm(rp2 * 2.6 + vec2(-t * 0.15, t * 0.19) + 4.3)
+    );
+    vec2 q = rp * 2.8 + (warp - 0.5) * 1.35;
+
+    float arc1 = pow(clamp(ridged(q * 1.45 + vec2(0.0, -t * 0.28)), 0.0, 1.0), 4.0);
+    float arc2 = pow(clamp(ridged(rp2 * 3.8 + (warp - 0.5) * 0.95 + vec2(t * 0.22, 0.0)), 0.0, 1.0), 4.8);
+    float arc = arc1 * 0.8 + arc2 * 0.55;
+    float vapor = fbm(rp * 3.2 + (warp - 0.5) * 0.8);
+
+    float gridR = smoothstep(0.86, 0.97, abs(sin(r * 62.0)));
+    float microGrid = gridR * 0.14 * vapor;
+
+    vec3 colRedCore = vec3(1.0, 0.08, 0.16);
+    vec3 colRedHot  = vec3(1.0, 0.45, 0.36);
+    vec3 colGrnCore = vec3(0.08, 0.92, 0.44);
+    vec3 colGrnHot  = vec3(0.58, 1.0, 0.78);
+
+    vec3 cCore = mix(colRedCore, colGrnCore, u_isRunning);
+    vec3 cHot  = mix(colRedHot, colGrnHot, u_isRunning);
+
+    float energy = mix(0.30, 0.95, u_activity) + u_speedNorm * 0.30;
+    vec3 col = cCore * (vapor * 0.44 + microGrid) * energy
+             + cHot * arc * (0.60 + 1.25 * u_activity);
+
+    float alpha = clamp(ringMask * (0.24 + 0.50 * u_activity) * (0.55 + vapor * 0.65 + arc * 0.85), 0.0, 0.86);
+    gl_FragColor = vec4(col, alpha);
+  }
+`;
+
 // ---- Shared precision-instrument rendering helpers (light source: top-left) ----
 function lipGrad(
   ctx: CanvasRenderingContext2D,
@@ -256,6 +354,7 @@ export const CircularDial: React.FC<CircularDialProps> = ({
   const [pickerOpen, setPickerOpen] = useState(false);
   const bayHoveredRef = useRef(false);
 
+  const webglCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const warpCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const powerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const speedCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -395,6 +494,93 @@ export const CircularDial: React.FC<CircularDialProps> = ({
       requestAnimationFrame(updatePickerCurve);
     }
   }, [pickerOpen, data.nodes, updatePickerCurve]);
+
+  // StrictMode-safe 60fps WebGL Radial Plasma Energy Core (monotonic phase integration)
+  useEffect(() => {
+    const c = webglCanvasRef.current;
+    if (!c) return;
+    const gl = c.getContext('webgl', { alpha: true, antialias: false, premultipliedAlpha: false });
+    if (!gl || gl.isContextLost()) return;
+
+    const compile = (type: number, src: string) => {
+      const s = gl.createShader(type);
+      if (!s) return null;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const vs = compile(gl.VERTEX_SHADER, DIAL_GL_VS);
+    const fs = compile(gl.FRAGMENT_SHADER, DIAL_GL_FS);
+    if (!vs || !fs) return;
+
+    const prog = gl.createProgram();
+    if (!prog) return;
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'a_pos');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    gl.viewport(0, 0, c.width, c.height);
+
+    const uTime = gl.getUniformLocation(prog, 'u_time');
+    const uActivity = gl.getUniformLocation(prog, 'u_activity');
+    const uIsRunning = gl.getUniformLocation(prog, 'u_isRunning');
+    const uSpeedNorm = gl.getUniformLocation(prog, 'u_speedNorm');
+
+    let rafId = 0;
+    let phase = 1.8;
+    let lastNow = 0;
+    let smoothActivity = 0.22;
+    let smoothRunning = 0.0;
+
+    const render = (now: number) => {
+      if (gl.isContextLost()) return;
+      const cur = propsRef.current;
+      const dt = lastNow ? Math.min(0.05, Math.max(0, (now - lastNow) * 0.001)) : 0.016;
+      lastNow = now;
+
+      const spdNorm = cur.data.running ? bpsToNorm(smoothDownRef.current) : 0;
+      const targetActivity = cur.launching
+        ? 1.0
+        : cur.data.running
+        ? Math.min(1.0, 0.42 + spdNorm * 0.58)
+        : 0.22;
+      const targetRunning = cur.data.running && !cur.launching ? 1.0 : 0.0;
+
+      smoothActivity += (targetActivity - smoothActivity) * Math.min(1, dt * 4.5);
+      smoothRunning += (targetRunning - smoothRunning) * Math.min(1, dt * 5.0);
+      phase += dt * (0.38 + smoothActivity * 1.05);
+
+      gl.useProgram(prog);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(uTime, phase);
+      gl.uniform1f(uActivity, smoothActivity);
+      gl.uniform1f(uIsRunning, smoothRunning);
+      gl.uniform1f(uSpeedNorm, spdNorm);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      rafId = requestAnimationFrame(render);
+    };
+    rafId = requestAnimationFrame(render);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      try {
+        gl.deleteBuffer(buf);
+        gl.deleteProgram(prog);
+        gl.deleteShader(vs);
+        gl.deleteShader(fs);
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }, []);
 
   // Unified 60fps Canvas Loop (Power Dial + Speedometer w/ Sculpted LCD Bay + Warp/Collapse)
   useEffect(() => {
@@ -873,42 +1059,58 @@ export const CircularDial: React.FC<CircularDialProps> = ({
           }
         }
 
-        if (dn > 0.005) {
-          const grad = sCtx.createLinearGradient(cx - rOuter, cy, cx + rOuter, cy);
-          grad.addColorStop(0, '#1f8a4c');
-          grad.addColorStop(0.6, '#5bd68a');
-          grad.addColorStop(1, '#8ef0b2');
-          drawLitArc(
-            sCtx,
-            cx,
-            cy,
-            rOuter,
-            startAng,
-            startAng + dn * sweep,
-            14,
-            grad,
-            'rgba(91, 214, 138, 0.38)',
-            'rgba(220, 255, 232, 0.38)'
-          );
-        }
+        // Cyber-Mechanical 48-Segment CNC LED Tachometer Blocks (Download Outer + Upload Inner)
+        const segCount = 48;
+        const segGap = 0.012;
+        const segStep = sweep / segCount;
+        const litDn = Math.round(dn * segCount);
+        const litUn = Math.round(un * segCount);
 
-        if (un > 0.005) {
-          const ugrad = sCtx.createLinearGradient(cx - rInner, cy, cx + rInner, cy);
-          ugrad.addColorStop(0, '#c9380f');
-          ugrad.addColorStop(0.6, '#ff6a3d');
-          ugrad.addColorStop(1, '#ffa27d');
-          drawLitArc(
-            sCtx,
-            cx,
-            cy,
-            rInner,
-            startAng,
-            startAng + un * sweep,
-            6.5,
-            ugrad,
-            'rgba(255, 106, 61, 0.38)',
-            'rgba(255, 225, 210, 0.4)'
-          );
+        for (let i = 0; i < segCount; i++) {
+          const a0 = startAng + i * segStep + segGap;
+          const a1 = startAng + (i + 1) * segStep - segGap;
+          const frac = i / (segCount - 1);
+
+          // Outer Download Segment
+          sCtx.save();
+          sCtx.beginPath();
+          sCtx.arc(cx, cy, rOuter, a0, a1);
+          sCtx.lineWidth = 13.5;
+          sCtx.lineCap = 'butt';
+          if (i < litDn) {
+            const isHotZone = frac > 0.78;
+            sCtx.strokeStyle = isHotZone ? '#ff2c42' : frac > 0.45 ? '#3be682' : '#1fa858';
+            sCtx.shadowColor = isHotZone ? 'rgba(255, 36, 58, 0.72)' : 'rgba(59, 230, 130, 0.52)';
+            sCtx.shadowBlur = 9;
+            sCtx.stroke();
+            sCtx.beginPath();
+            sCtx.arc(cx, cy, rOuter, a0 + 0.004, a1 - 0.004);
+            sCtx.strokeStyle = isHotZone ? 'rgba(255, 210, 214, 0.55)' : 'rgba(215, 255, 232, 0.42)';
+            sCtx.lineWidth = 3.2;
+            sCtx.shadowBlur = 0;
+            sCtx.stroke();
+          } else {
+            sCtx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+            sCtx.stroke();
+          }
+          sCtx.restore();
+
+          // Inner Upload Segment
+          sCtx.save();
+          sCtx.beginPath();
+          sCtx.arc(cx, cy, rInner, a0, a1);
+          sCtx.lineWidth = 6.2;
+          sCtx.lineCap = 'butt';
+          if (i < litUn) {
+            sCtx.strokeStyle = frac > 0.65 ? '#ff3a4c' : '#ff6a3d';
+            sCtx.shadowColor = 'rgba(255, 74, 58, 0.55)';
+            sCtx.shadowBlur = 6;
+            sCtx.stroke();
+          } else {
+            sCtx.strokeStyle = 'rgba(255, 255, 255, 0.032)';
+            sCtx.stroke();
+          }
+          sCtx.restore();
         }
 
         // Faceted tapered pointer riding over the download channel
@@ -1086,17 +1288,117 @@ export const CircularDial: React.FC<CircularDialProps> = ({
   return (
     <div
       className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 aspect-square flex items-center justify-center z-10"
-      style={{ height: '62.5%' }}
+      style={{ height: '63.2%' }}
     >
-      <div className="w-full h-full rounded-full dial-bezel p-[13px] flex items-center justify-center">
-        <div className="w-full h-full rounded-full dial-chamfer flex items-center justify-center">
-          <div className="dial-well relative w-full h-full rounded-full overflow-hidden flex items-center justify-center">
-            <canvas
-              ref={warpCanvasRef}
-              width={600}
-              height={600}
-              className="absolute inset-0 w-full h-full pointer-events-none z-20"
-            />
+      {/* Tier 1: Monolithic Anisotropic Lathe-Turned Brushed Stainless Steel Housing */}
+      <div className="w-full h-full rounded-full dial-bezel p-[12px] flex items-center justify-center relative">
+        {/* Flush-Milled CNC Details (100% Concentric, Zero Overhanging Pieces) */}
+        <svg viewBox="0 0 600 600" className="absolute inset-0 w-full h-full pointer-events-none z-30">
+          <defs>
+            <radialGradient id="dialScrewHead" cx="32%" cy="28%" r="72%">
+              <stop offset="0%" stopColor="#ffffff" />
+              <stop offset="38%" stopColor="#d4d8e0" />
+              <stop offset="76%" stopColor="#7f848e" />
+              <stop offset="100%" stopColor="#3c4048" />
+            </radialGradient>
+            <linearGradient id="boreRim" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#14161a" />
+              <stop offset="50%" stopColor="#4e535c" />
+              <stop offset="100%" stopColor="#f2f4f7" />
+            </linearGradient>
+            <filter
+              id="dialLedGlow"
+              x="-60%"
+              y="-60%"
+              width="220%"
+              height="220%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feGaussianBlur stdDeviation="2.2" result="b" />
+              <feMerge>
+                <feMergeNode in="b" />
+                <feMergeNode in="SourceGraphic" />
+              </feMerge>
+            </filter>
+          </defs>
+
+          <circle cx={300} cy={300} r={289.5} fill="none" stroke="rgba(16,18,22,0.22)" strokeWidth={1} />
+          <circle cx={300} cy={300} r={290.8} fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth={0.7} />
+
+          {/* 8 Flush-Countersunk Titanium Screws Bored Directly Into the Steel Deck */}
+          <g>
+            {BEZEL_SCREW_ANGLES.map((deg) => (
+              <g key={deg} transform={`rotate(${deg} 300 300)`}>
+                <circle cx={300} cy={10.5} r={6.2} fill="#17191e" stroke="url(#boreRim)" strokeWidth={1} />
+                <circle cx={300} cy={10.5} r={4.6} fill="url(#dialScrewHead)" />
+                <line
+                  x1={296.4}
+                  y1={10.5}
+                  x2={303.6}
+                  y2={10.5}
+                  stroke="#1b1e24"
+                  strokeWidth={1.45}
+                  strokeLinecap="round"
+                />
+                <line
+                  x1={296.6}
+                  y1={11.5}
+                  x2={303.4}
+                  y2={11.5}
+                  stroke="rgba(255,255,255,0.52)"
+                  strokeWidth={0.65}
+                  strokeLinecap="round"
+                />
+              </g>
+            ))}
+          </g>
+
+          {/* Flush-Milled 12h Curved Optical Status Slit (Nested inside Gunmetal Step r=273.5) */}
+          <path
+            d="M 282 27.1 A 273.5 273.5 0 0 1 318 27.1"
+            fill="none"
+            stroke="#090a0c"
+            strokeWidth={7.2}
+            strokeLinecap="round"
+          />
+          <path
+            d="M 285 26.9 A 273.5 273.5 0 0 1 315 26.9"
+            fill="none"
+            stroke={data.running && !launching ? '#2ee87c' : '#ff2436'}
+            strokeWidth={3.2}
+            strokeLinecap="round"
+            filter="url(#dialLedGlow)"
+          />
+
+          {/* Flush-Milled Radial Datum Grooves at 3h, 6h, 9h */}
+          <g strokeLinecap="round">
+            <line x1={581} y1={300} x2={594} y2={300} stroke="#1c1f25" strokeWidth={2.4} />
+            <line x1={581.5} y1={301.4} x2={593.5} y2={301.4} stroke="rgba(255,255,255,0.55)" strokeWidth={0.8} />
+            <line x1={6} y1={300} x2={19} y2={300} stroke="#1c1f25" strokeWidth={2.4} />
+            <line x1={6.5} y1={301.4} x2={18.5} y2={301.4} stroke="rgba(255,255,255,0.55)" strokeWidth={0.8} />
+            <line x1={300} y1={581} x2={300} y2={594} stroke="#1c1f25" strokeWidth={2.4} />
+            <line x1={301.4} y1={581.5} x2={301.4} y2={593.5} stroke="rgba(255,255,255,0.48)" strokeWidth={0.8} />
+          </g>
+        </svg>
+
+        {/* Tier 2: Sandblasted Dark Gunmetal Recessed Channel */}
+        <div className="w-full h-full rounded-full dial-gunmetal-step flex items-center justify-center">
+          {/* Tier 3: Polished Stainless Steel Crystal Retention Bevel */}
+          <div className="w-full h-full rounded-full dial-chamfer flex items-center justify-center">
+            <div className="dial-well relative w-full h-full rounded-full overflow-hidden flex items-center justify-center">
+              {/* Live 60fps WebGL Radial Plasma Energy Core */}
+              <canvas
+                ref={webglCanvasRef}
+                width={384}
+                height={384}
+                className="absolute inset-0 w-full h-full pointer-events-none z-0"
+              />
+              <canvas
+                ref={warpCanvasRef}
+                width={600}
+                height={600}
+                className="absolute inset-0 w-full h-full pointer-events-none z-20"
+              />
 
             {/* MAIN DIAL LAYER (click blank area to flip between Power & Speedometer) */}
             <div
@@ -1123,11 +1425,20 @@ export const CircularDial: React.FC<CircularDialProps> = ({
                 {/* Hero Machined Push-To-Start Ignition Switch */}
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className={`ignition-socket absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[194px] h-[194px] rounded-full flex items-center justify-center z-10 ${
+                  className={`ignition-socket absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[198px] h-[198px] rounded-full flex items-center justify-center z-10 ${
                     data.running ? 'is-running' : ''
                   } ${stopping ? 'is-stopping' : ''}`}
                 >
-                  <div className="ignition-bezel-ring w-[184px] h-[184px] rounded-full p-[3px] flex items-center justify-center">
+                  <svg viewBox="0 0 200 200" className="absolute inset-0 w-full h-full pointer-events-none z-20">
+                    <circle cx={100} cy={100} r={97.5} fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
+                    <g stroke="#0c0e12" strokeWidth={2.4} strokeLinecap="round">
+                      <line x1={100} y1={2} x2={100} y2={8} />
+                      <line x1={100} y1={192} x2={100} y2={198} />
+                      <line x1={2} y1={100} x2={8} y2={100} />
+                      <line x1={192} y1={100} x2={198} y2={100} />
+                    </g>
+                  </svg>
+                  <div className="ignition-bezel-ring w-[186px] h-[186px] rounded-full p-[3.5px] flex items-center justify-center">
                     <div className="ignition-light-ring w-full h-full rounded-full p-[3px] flex items-center justify-center bg-[#141514]">
                       <div
                         role="button"
@@ -1357,6 +1668,7 @@ export const CircularDial: React.FC<CircularDialProps> = ({
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

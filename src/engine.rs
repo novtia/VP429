@@ -2,8 +2,8 @@ use crate::config::{
     derive_profile_name, AppConfig, ChainExitSource, RotationMode, SubscriptionProfile,
 };
 use crate::mihomo::{
-    detect_other_vpn_tun_async, download_mihomo_core, ensure_geodata_files, is_elevated,
-    MihomoApiClient, MihomoManager,
+    cleanup_orphan_mihomo_processes, detect_other_vpn_tun_async, download_mihomo_core,
+    ensure_geodata_files, is_elevated, MihomoApiClient, MihomoManager,
 };
 use crate::mitm::ca::CertAuthority;
 use crate::mitm::proxy::{run_proxy_listener_on, MitmProxyContext};
@@ -111,6 +111,7 @@ pub struct ProxyEngine {
     runtime_secret: RwLock<Option<String>>,
     runtime_bound_mixed_port: RwLock<Option<u16>>,
     runtime_has_chain_exit: AtomicBool,
+    runtime_tun_active: AtomicBool,
     subscription: RwLock<Option<ParsedSubscription>>,
     telemetry: RwLock<TelemetryInner>,
     running: AtomicBool,
@@ -156,6 +157,22 @@ impl ProxyEngine {
             _ => "rule".to_string(),
         };
 
+        // Reap any lingering VP429-owned orphan mihomo.exe from a prior crashed/killed session
+        let configured_bin = config.mihomo_path.as_deref().map(std::path::Path::new);
+        let cleanup_res = cleanup_orphan_mihomo_processes(None, configured_bin);
+        if !cleanup_res.killed.is_empty() {
+            bus.info(format!(
+                "已自动清理上次残留的孤儿 mihomo 进程 (PID: {:?})",
+                cleanup_res.killed
+            ));
+        }
+        if !cleanup_res.access_denied.is_empty() {
+            bus.error(format!(
+                "检测到高权限残留孤儿 mihomo 进程 (PID: {:?}) 占用 TUN/端口，当前无权结束；请点击「提权」以管理员身份重启并自动清理",
+                cleanup_res.access_denied
+            ));
+        }
+
         Ok(Arc::new(Self {
             config: Arc::new(RwLock::new(config)),
             bus,
@@ -167,6 +184,7 @@ impl ProxyEngine {
             runtime_secret: RwLock::new(None),
             runtime_bound_mixed_port: RwLock::new(None),
             runtime_has_chain_exit: AtomicBool::new(false),
+            runtime_tun_active: AtomicBool::new(false),
             subscription: RwLock::new(cached_sub),
             telemetry: RwLock::new(TelemetryInner {
                 up_bps: 0,
@@ -1079,6 +1097,8 @@ impl ProxyEngine {
 
         self.runtime_has_chain_exit
             .store(has_chain_exit, Ordering::SeqCst);
+        self.runtime_tun_active
+            .store(effective_tun, Ordering::SeqCst);
         self.scheduler.set_switcher(Some(Arc::new(api.clone())));
 
         if cfg.enable_chain_proxy && has_chain_exit {
@@ -1347,12 +1367,35 @@ impl ProxyEngine {
         Ok(api)
     }
 
+    fn cleanup_orphans(&self, exclude_pid: Option<u32>) {
+        let configured_bin = self
+            .config
+            .read()
+            .ok()
+            .and_then(|c| c.mihomo_path.clone())
+            .map(std::path::PathBuf::from);
+        let res = cleanup_orphan_mihomo_processes(exclude_pid, configured_bin.as_deref());
+        if !res.killed.is_empty() {
+            self.bus.info(format!(
+                "已清理残留的孤儿 mihomo 进程 (PID: {:?})",
+                res.killed
+            ));
+        }
+        if !res.access_denied.is_empty() {
+            self.bus.error(format!(
+                "检测到高权限残留孤儿 mihomo 进程 (PID: {:?}) 仍占着 TUN/端口，当前无权结束；请点击「提权」以管理员身份重启并自动清理",
+                res.access_denied
+            ));
+        }
+    }
+
     /// Stops user-facing proxy & TUN immediately while keeping Mihomo warm in standby for instant ping/restart.
     pub async fn stop(&self) {
         let _ = sysproxy::disable_system_proxy();
         if let Some(tx) = self.shutdown_tx.lock().await.take() {
             let _ = tx.send(true);
         }
+        let was_tun_active = self.runtime_tun_active.swap(false, Ordering::SeqCst);
         self.runtime_has_chain_exit.store(false, Ordering::SeqCst);
         self.running.store(false, Ordering::SeqCst);
         self.save_config();
@@ -1363,8 +1406,11 @@ impl ProxyEngine {
             t.down_bps = 0;
         }
 
-        // Hot-switch Mihomo back to silent standby (releases `:7890` and closes TUN adapter in ~20ms)
-        let switched_to_standby = {
+        // If TUN was active, fully terminate mihomo.exe so Windows immediately tears down the Wintun
+        // `Meta` virtual adapter & restores physical NIC default routing without any residual handle.
+        let switched_to_standby = if was_tun_active {
+            false
+        } else {
             let _guard = self.core_op_lock.lock().await;
             let api = self.api_client.read().unwrap().clone();
             let secret = self.runtime_secret.read().unwrap().clone();
@@ -1404,9 +1450,13 @@ impl ProxyEngine {
             *self.api_client.write().unwrap() = None;
             *self.runtime_secret.write().unwrap() = None;
             *self.runtime_bound_mixed_port.write().unwrap() = None;
+            self.cleanup_orphans(None);
+        } else {
+            let keep_pid = self.mihomo.current_pid().await;
+            self.cleanup_orphans(keep_pid);
         }
 
-        self.bus.info("代理服务已停止，系统代理已还原");
+        self.bus.info("代理服务已停止，系统代理与 TUN 已还原");
         self.bus.notify_state();
     }
 
@@ -1416,12 +1466,14 @@ impl ProxyEngine {
         if let Some(tx) = self.shutdown_tx.lock().await.take() {
             let _ = tx.send(true);
         }
+        self.runtime_tun_active.store(false, Ordering::SeqCst);
         self.running.store(false, Ordering::SeqCst);
         self.scheduler.set_switcher(None);
         *self.api_client.write().unwrap() = None;
         *self.runtime_secret.write().unwrap() = None;
         *self.runtime_bound_mixed_port.write().unwrap() = None;
         self.mihomo.stop().await;
+        self.cleanup_orphans(None);
         self.save_config();
     }
 
@@ -1493,6 +1545,8 @@ impl ProxyEngine {
         *self.runtime_bound_mixed_port.write().unwrap() = Some(active_cfg.local_proxy_port);
         self.runtime_has_chain_exit
             .store(has_chain_exit, Ordering::SeqCst);
+        self.runtime_tun_active
+            .store(effective_tun, Ordering::SeqCst);
 
         let _ = api.select_proxy_group("GLOBAL", OUTBOUND_GROUP_NAME).await;
         let target_outbound = if active_cfg.enable_chain_proxy && has_chain_exit {

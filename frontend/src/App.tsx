@@ -266,7 +266,7 @@ export default function App() {
 
         <main
           className={`chassis-backplane flex-1 min-w-0 flex flex-col justify-center relative overflow-hidden ${
-            activePage === 'nodes' ? 'p-0' : 'p-4'
+            activePage === 'nodes' ? 'p-0' : activePage === 'profiles' ? 'p-2.5' : 'p-4'
           }`}
         >
           {activePage !== 'nodes' && (

@@ -215,8 +215,221 @@ impl ProxySwitcher for MihomoApiClient {
     }
 }
 
+#[cfg(windows)]
+struct ProcessJob {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+unsafe impl Send for ProcessJob {}
+#[cfg(windows)]
+unsafe impl Sync for ProcessJob {}
+
+#[cfg(windows)]
+impl ProcessJob {
+    fn new() -> Option<Self> {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        };
+
+        unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return None;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                handle,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            if ok == 0 {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(Self { handle })
+        }
+    }
+
+    fn assign(&self, child: &Child) {
+        use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
+        if let Some(raw) = child.raw_handle() {
+            unsafe {
+                let _ = AssignProcessToJobObject(self.handle, raw as _);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessJob {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        if !self.handle.is_null() {
+            unsafe {
+                CloseHandle(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
+        }
+    }
+}
+
+fn pid_file_path() -> PathBuf {
+    AppConfig::data_dir().join("mihomo.pid")
+}
+
+fn write_pid_file(pid: u32) {
+    let _ = fs::write(pid_file_path(), pid.to_string());
+}
+
+fn remove_pid_file() {
+    let _ = fs::remove_file(pid_file_path());
+}
+
+fn read_pid_file() -> Option<u32> {
+    fs::read_to_string(pid_file_path())
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+}
+
+#[derive(Debug, Default)]
+pub struct OrphanCleanupResult {
+    pub killed: Vec<u32>,
+    pub access_denied: Vec<u32>,
+}
+
+/// Terminates any lingering `mihomo.exe` orphan processes owned by VP429 (identified by PID file
+/// or matching VP429's own `mihomo.exe` binary path), never touching other VPN apps like FlClash.
+#[cfg(windows)]
+pub fn cleanup_orphan_mihomo_processes(
+    exclude_pid: Option<u32>,
+    configured_bin: Option<&Path>,
+) -> OrphanCleanupResult {
+    use std::collections::HashSet;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ACCESS_DENIED, INVALID_HANDLE_VALUE,
+    };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+
+    let normalize = |p: &Path| -> String {
+        let resolved = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let s = resolved.to_string_lossy().to_ascii_lowercase();
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    };
+
+    let mut owned_paths: HashSet<String> = HashSet::new();
+    owned_paths.insert(normalize(&AppConfig::bin_dir().join("mihomo.exe")));
+    let local_bin = PathBuf::from("./bin/mihomo.exe");
+    if local_bin.exists() {
+        owned_paths.insert(normalize(&local_bin));
+    }
+    if let Some(cfg_bin) = configured_bin {
+        owned_paths.insert(normalize(cfg_bin));
+    }
+
+    let saved_pid = read_pid_file();
+    let mut candidate_pids: Vec<u32> = Vec::new();
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap != INVALID_HANDLE_VALUE && !snap.is_null() {
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            if Process32FirstW(snap, &mut entry) != 0 {
+                loop {
+                    let pid = entry.th32ProcessID;
+                    if Some(pid) != exclude_pid && pid > 4 {
+                        let nul_pos = entry
+                            .szExeFile
+                            .iter()
+                            .position(|&c| c == 0)
+                            .unwrap_or(entry.szExeFile.len());
+                        let exe_name = String::from_utf16_lossy(&entry.szExeFile[..nul_pos]);
+                        if exe_name.eq_ignore_ascii_case("mihomo.exe") {
+                            let is_saved = saved_pid == Some(pid);
+                            let mut is_vp429_bin = false;
+                            let qh = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                            if !qh.is_null() {
+                                let mut buf = vec![0u16; 1024];
+                                let mut len = buf.len() as u32;
+                                if QueryFullProcessImageNameW(qh, 0, buf.as_mut_ptr(), &mut len)
+                                    != 0
+                                {
+                                    let img = String::from_utf16_lossy(&buf[..len as usize]);
+                                    let norm = img
+                                        .to_ascii_lowercase()
+                                        .strip_prefix(r"\\?\")
+                                        .unwrap_or(&img.to_ascii_lowercase())
+                                        .to_string();
+                                    if owned_paths.contains(&norm) {
+                                        is_vp429_bin = true;
+                                    }
+                                }
+                                CloseHandle(qh);
+                            }
+                            if is_saved || is_vp429_bin {
+                                candidate_pids.push(pid);
+                            }
+                        }
+                    }
+                    if Process32NextW(snap, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+        }
+    }
+
+    let mut result = OrphanCleanupResult::default();
+    for pid in candidate_pids {
+        unsafe {
+            let h = OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, 0, pid);
+            if h.is_null() {
+                if GetLastError() == ERROR_ACCESS_DENIED {
+                    result.access_denied.push(pid);
+                }
+                continue;
+            }
+            if TerminateProcess(h, 1) != 0 {
+                let _ = WaitForSingleObject(h, 2000);
+                result.killed.push(pid);
+            }
+            CloseHandle(h);
+        }
+    }
+
+    if result.access_denied.is_empty() && exclude_pid.is_none() {
+        remove_pid_file();
+    }
+    result
+}
+
+#[cfg(not(windows))]
+pub fn cleanup_orphan_mihomo_processes(
+    _exclude_pid: Option<u32>,
+    _configured_bin: Option<&Path>,
+) -> OrphanCleanupResult {
+    OrphanCleanupResult::default()
+}
+
 pub struct MihomoManager {
     child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    job: Option<ProcessJob>,
     bus: Arc<EventBus>,
 }
 
@@ -224,8 +437,15 @@ impl MihomoManager {
     pub fn new(bus: Arc<EventBus>) -> Self {
         Self {
             child: Mutex::new(None),
+            #[cfg(windows)]
+            job: ProcessJob::new(),
             bus,
         }
+    }
+
+    pub async fn current_pid(&self) -> Option<u32> {
+        let guard = self.child.lock().await;
+        guard.as_ref().and_then(|c| c.id())
     }
 
     pub fn resolve_binary_path(cfg: &AppConfig) -> Option<PathBuf> {
@@ -278,6 +498,14 @@ impl MihomoManager {
             .spawn()
             .with_context(|| format!("启动 mihomo 进程失败: {:?}", binary))?;
 
+        #[cfg(windows)]
+        if let Some(ref job) = self.job {
+            job.assign(&child);
+        }
+        if let Some(pid) = child.id() {
+            write_pid_file(pid);
+        }
+
         if let Some(stdout) = child.stdout.take() {
             let bus = self.bus.clone();
             tokio::spawn(async move {
@@ -313,6 +541,7 @@ impl MihomoManager {
             let _ = child.kill().await;
             let _ = child.wait().await;
         }
+        remove_pid_file();
     }
 }
 
