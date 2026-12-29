@@ -15,6 +15,7 @@ export const api = {
   setOutboundMode: (mode: string) => invoke<void>('set_outbound_mode', { mode }),
   toggleSystemProxy: (enabled: boolean) => invoke<void>('toggle_system_proxy', { enabled }),
   toggleTun: (enabled: boolean) => invoke<void>('toggle_tun', { enabled }),
+  toggle429Strategy: (enabled: boolean) => invoke<void>('toggle_429_strategy', { enabled }),
   toggleChainProxy: (enabled: boolean) => invoke<void>('toggle_chain_proxy', { enabled }),
   setChainExitNode: (name: string | null) => invoke<void>('set_chain_exit_node', { name }),
   setChainExitPool: (profileId: string | null) =>

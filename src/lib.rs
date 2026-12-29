@@ -20,6 +20,10 @@ pub fn run_web() {
     use std::time::Duration;
     use tauri::Emitter;
 
+    if !tray::acquire_single_instance() {
+        return;
+    }
+
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -33,9 +37,11 @@ pub fn run_web() {
     let config = config::AppConfig::load();
     let engine = engine::ProxyEngine::new(config).expect("Failed to initialize ProxyEngine");
     engine.spawn_warm_up(&rt_handle);
+    let engine_for_close = engine.clone();
     let engine_for_shutdown = engine.clone();
     let engine_for_events = engine.clone();
     let rt_for_events = rt_handle.clone();
+    let rt_for_close = rt_handle.clone();
     let rt_for_exit = rt_handle.clone();
     tray::spawn_tray(engine.clone(), rt_handle.clone());
 
@@ -74,6 +80,7 @@ pub fn run_web() {
             commands::set_outbound_mode,
             commands::toggle_system_proxy,
             commands::toggle_tun,
+            commands::toggle_429_strategy,
             commands::toggle_chain_proxy,
             commands::set_chain_exit_node,
             commands::set_chain_exit_pool,
@@ -94,6 +101,15 @@ pub fn run_web() {
             commands::trigger_elevate,
             commands::hide_to_tray,
         ])
+        .on_window_event(move |_window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                tray::remove_tray_icon();
+                rt_for_close.block_on(async {
+                    engine_for_close.shutdown().await;
+                });
+                tray::release_single_instance();
+            }
+        })
         .build(tauri::generate_context!())
         .expect("error while building VP429 Tauri application")
         .run(move |_app_handle, event| {
@@ -102,6 +118,7 @@ pub fn run_web() {
                 rt_for_exit.block_on(async {
                     engine_for_shutdown.shutdown().await;
                 });
+                tray::release_single_instance();
             }
         });
 }
@@ -110,6 +127,10 @@ pub fn run_web() {
 #[cfg(feature = "lite")]
 pub fn run_lite() {
     use gpui::*;
+
+    if !tray::acquire_single_instance() {
+        return;
+    }
 
     let _ = rustls::crypto::ring::default_provider().install_default();
 
@@ -156,4 +177,5 @@ pub fn run_lite() {
     rt.block_on(async move {
         engine_for_shutdown.shutdown().await;
     });
+    tray::release_single_instance();
 }

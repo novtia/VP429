@@ -12,6 +12,9 @@ impl MainView {
         let mihomo_status = MihomoManager::resolve_binary_path(&cfg)
             .map(|p| format!("已就绪: {}", p.to_string_lossy()))
             .unwrap_or_else(|| "未检测到 mihomo.exe，请点击右侧一键下载".to_string());
+        let p_429 = self
+            .anims
+            .get("tog_429", if cfg.enable_429_strategy { 1.0 } else { 0.0 });
         let p_chain = self
             .anims
             .get("tog_chain", if cfg.enable_chain_proxy { 1.0 } else { 0.0 });
@@ -121,6 +124,35 @@ impl MainView {
                             .rounded(px(5.0))
                             .flex()
                             .flex_col()
+                            .child(setting_row(
+                                "429 拦截策略总开关",
+                                if cfg.enable_429_strategy {
+                                    "已开启：拦截监听域名 429 并自动切换节点重试".to_string()
+                                } else {
+                                    "已关闭：纯 Mihomo 原生直通，不进行 HTTPS MITM 拦截".to_string()
+                                },
+                                div()
+                                    .id("tog-429-strategy")
+                                    .cursor_pointer()
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(|this, _, _, cx| {
+                                            let next = !this
+                                                .engine
+                                                .config
+                                                .read()
+                                                .unwrap()
+                                                .enable_429_strategy;
+                                            let eng = this.engine.clone();
+                                            this.rt.spawn(async move {
+                                                eng.toggle_429_strategy(next).await;
+                                            });
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child(render_pill_toggle(p_429))
+                                    .into_any_element(),
+                            ))
                             .child(setting_row(
                                 "节点冷却时长 (秒)",
                                 "触发 429 后暂不分配请求的时间".to_string(),

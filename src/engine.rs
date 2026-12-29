@@ -115,6 +115,7 @@ pub struct ProxyEngine {
     subscription: RwLock<Option<ParsedSubscription>>,
     telemetry: RwLock<TelemetryInner>,
     running: AtomicBool,
+    shutting_down: AtomicBool,
     testing_latency: AtomicBool,
     shutdown_tx: Mutex<Option<watch::Sender<bool>>>,
     ca_installed: Arc<AtomicBool>,
@@ -172,6 +173,12 @@ impl ProxyEngine {
                 cleanup_res.access_denied
             ));
         }
+        if sysproxy::clear_stale_self_proxy(config.local_proxy_port) {
+            bus.info(format!(
+                "已自动清除上次异常退出遗留的系统代理 (127.0.0.1:{})",
+                config.local_proxy_port
+            ));
+        }
 
         Ok(Arc::new(Self {
             config: Arc::new(RwLock::new(config)),
@@ -200,6 +207,7 @@ impl ProxyEngine {
                 outbound_mode: initial_outbound_mode,
             }),
             running: AtomicBool::new(false),
+            shutting_down: AtomicBool::new(false),
             testing_latency: AtomicBool::new(false),
             shutdown_tx: Mutex::new(None),
             ca_installed: Arc::new(AtomicBool::new(ca_installed)),
@@ -320,7 +328,10 @@ impl ProxyEngine {
 
         let (running, proxy_port) = (
             self.is_running(),
-            self.config.read().unwrap().local_proxy_port,
+            self.runtime_bound_mixed_port
+                .read()
+                .unwrap()
+                .unwrap_or_else(|| self.config.read().unwrap().local_proxy_port),
         );
         let mut builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
@@ -485,9 +496,9 @@ impl ProxyEngine {
         self.save_config();
 
         if self.is_running() {
-            if sys_proxy_enabled {
-                let _ = sysproxy::enable_system_proxy(local_port);
-            }
+            // Do NOT re-point the system proxy to the new port now: the running core still listens
+            // on the old port until restart, so doing so would instantly break all networking.
+            let _ = sys_proxy_enabled;
             self.bus
                 .ok("系统设置已保存（端口变更将在下次重启代理服务后生效）");
         } else {
@@ -881,8 +892,23 @@ impl ProxyEngine {
 
     /// Ensures a lightweight standby Mihomo daemon is running (TUN off, System Proxy off, user port `:7890` untouched).
     async fn ensure_standby_core(&self) -> Result<MihomoApiClient> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(anyhow!("应用正在退出"));
+        }
         let _guard = self.core_op_lock.lock().await;
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(anyhow!("应用正在退出"));
+        }
         let existing_opt = self.api_client.read().unwrap().clone();
+        // While acceleration is running, NEVER respawn a standby core: that would kill the active
+        // core (TUN + :7890) on a mere transient health-check timeout under heavy traffic, leaving
+        // the UI "running" while system proxy / TUN routes point at nothing.
+        if self.is_running() {
+            return match existing_opt {
+                Some(existing) if self.mihomo.is_alive().await => Ok(existing),
+                _ => Err(anyhow!("代理内核已异常退出，请先停止再重新启动加速")),
+            };
+        }
         if let Some(existing) = existing_opt {
             if self.mihomo.is_alive().await && existing.health_check().await {
                 return Ok(existing);
@@ -982,9 +1008,16 @@ impl ProxyEngine {
     }
 
     pub async fn start(self: &Arc<Self>) -> Result<()> {
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(anyhow!("应用正在退出"));
+        }
         if self.is_running() {
             return Ok(());
         }
+
+        // Reap any stray VP429 orphan mihomo.exe before checking port availability
+        let keep_pid = self.mihomo.current_pid().await;
+        self.cleanup_orphans(keep_pid);
 
         let cfg = self.config.read().unwrap().clone();
         let sub = self
@@ -995,14 +1028,18 @@ impl ProxyEngine {
             .ok_or_else(|| anyhow!("请先同步有效的 Clash 订阅 URL"))?;
 
         let effective_tun = cfg.enable_tun && is_elevated();
-        let enable_mitm = self.is_ca_installed();
+        let enable_mitm = cfg.enable_429_strategy && self.is_ca_installed();
 
         if cfg.enable_tun && !is_elevated() {
             self.bus.warn_429(
                 "当前非管理员权限，本次已自动关闭 TUN（仍使用系统代理）；如需 TUN 请点击仪表盘「提权」以管理员身份重启",
             );
         }
-        if !enable_mitm {
+        if !cfg.enable_429_strategy {
+            self.bus.info(
+                "429 拦截策略已关闭，当前使用纯 Mihomo 原生直通模式（不进行 HTTPS MITM 与 429 自动切换）",
+            );
+        } else if !enable_mitm {
             self.bus.info(
                 "本地根证书未安装，已自动使用纯 Mihomo 原生直通模式（如需启用 429 自动重试拦截，请前往「429 策略」安装根证书）",
             );
@@ -1057,7 +1094,10 @@ impl ProxyEngine {
             active_cfg.mihomo_mixed_port = cfg.local_proxy_port;
 
             if let (Some(existing_api), Some(existing_secret)) = (warm_api, warm_secret) {
-                if self.mihomo.is_alive().await && existing_api.health_check().await {
+                if !effective_tun
+                    && self.mihomo.is_alive().await
+                    && existing_api.health_check().await
+                {
                     if let Some(ap) = existing_api.api_port() {
                         active_cfg.mihomo_api_port = ap;
                     }
@@ -1070,9 +1110,20 @@ impl ProxyEngine {
                     )?;
                     let runtime_path = AppConfig::runtime_yaml_path();
                     fs::write(&runtime_path, runtime_yaml)?;
-                    existing_api.reload_config(&runtime_path).await?;
-                    *self.runtime_bound_mixed_port.write().unwrap() = Some(cfg.local_proxy_port);
-                    existing_api
+                    if existing_api.reload_config(&runtime_path).await.is_ok() {
+                        *self.runtime_bound_mixed_port.write().unwrap() =
+                            Some(cfg.local_proxy_port);
+                        existing_api
+                    } else {
+                        self.spawn_fresh_active_mihomo(
+                            &mihomo_bin,
+                            &sub,
+                            &active_cfg,
+                            enable_mitm,
+                            effective_tun,
+                        )
+                        .await?
+                    }
                 } else {
                     self.spawn_fresh_active_mihomo(
                         &mihomo_bin,
@@ -1213,24 +1264,38 @@ impl ProxyEngine {
             let _ = api.set_mode("direct").await;
         }
 
-        // Stream live bandwidth from Mihomo `/traffic`
+        // Stream live bandwidth from Mihomo `/traffic` (auto-reconnects; zeroes stale speed on drop)
         let engine_traffic = Arc::downgrade(self);
-        let traffic_url = api.traffic_url();
-        let traffic_secret = api.secret().to_string();
         let mut rx_traffic = shut_rx.clone();
         tokio::spawn(async move {
             let client = reqwest::Client::builder().no_proxy().build().unwrap();
-            let mut req = client.get(&traffic_url);
-            if !traffic_secret.is_empty() {
-                req = req.bearer_auth(&traffic_secret);
-            }
+            let mut unsaved_ticks: u32 = 0;
+            'reconnect: loop {
+                if *rx_traffic.borrow() {
+                    break;
+                }
+                let api_now = {
+                    let Some(eng) = engine_traffic.upgrade() else { return; };
+                    if !eng.is_running() {
+                        return;
+                    }
+                    let a = eng.api_client.read().unwrap().clone();
+                    a
+                };
+                let Some(api_now) = api_now else {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                };
+                let mut req = client.get(api_now.traffic_url());
+                if !api_now.secret().is_empty() {
+                    req = req.bearer_auth(api_now.secret());
+                }
             if let Ok(mut resp) = req.send().await {
                 let mut buf = Vec::new();
-                let mut unsaved_ticks: u32 = 0;
                 loop {
                     tokio::select! {
                         _ = rx_traffic.changed() => {
-                            if *rx_traffic.borrow() { break; }
+                            if *rx_traffic.borrow() { break 'reconnect; }
                         }
                         chunk = resp.chunk() => {
                             let Ok(Some(bytes)) = chunk else { break; };
@@ -1290,6 +1355,21 @@ impl ProxyEngine {
                             }
                         }
                     }
+                }
+            }
+                // Stream dropped (core crash / restart): clear stale speed, then retry shortly.
+                if let Some(eng) = engine_traffic.upgrade() {
+                    if let Ok(mut t) = eng.telemetry.write() {
+                        t.up_bps = 0;
+                        t.down_bps = 0;
+                    }
+                    eng.bus.notify_state();
+                }
+                tokio::select! {
+                    _ = rx_traffic.changed() => {
+                        if *rx_traffic.borrow() { break; }
+                    }
+                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
                 }
             }
         });
@@ -1460,8 +1540,18 @@ impl ProxyEngine {
         self.bus.notify_state();
     }
 
-    /// Full process termination on application exit.
+    /// Re-arms the engine after an aborted shutdown (e.g. user cancelled the UAC prompt).
+    pub fn cancel_shutdown(self: &Arc<Self>) {
+        self.shutting_down.store(false, Ordering::SeqCst);
+        let eng = self.clone();
+        tokio::spawn(async move {
+            let _ = eng.ensure_standby_core().await;
+        });
+    }
+
+    /// Full process termination on application exit (idempotent).
     pub async fn shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
         let _ = sysproxy::disable_system_proxy();
         if let Some(tx) = self.shutdown_tx.lock().await.take() {
             let _ = tx.send(true);
@@ -1473,7 +1563,11 @@ impl ProxyEngine {
         *self.runtime_secret.write().unwrap() = None;
         *self.runtime_bound_mixed_port.write().unwrap() = None;
         self.mihomo.stop().await;
+        // Wait briefly for any in-flight standby/start op to observe `shutting_down` and release the lock
+        let _ = tokio::time::timeout(Duration::from_millis(1200), self.core_op_lock.lock()).await;
+        self.mihomo.stop().await;
         self.cleanup_orphans(None);
+        let _ = sysproxy::disable_system_proxy();
         self.save_config();
     }
 
@@ -1482,6 +1576,13 @@ impl ProxyEngine {
             let mut cfg = self.config.write().unwrap();
             cfg.enable_system_proxy = enabled;
             cfg.local_proxy_port
+        };
+        // While running, point at the port the live core actually listens on (may differ from a
+        // freshly-edited, not-yet-applied `local_proxy_port`).
+        let port = if self.is_running() {
+            self.runtime_bound_mixed_port.read().unwrap().unwrap_or(port)
+        } else {
+            port
         };
         self.save_config();
         if self.is_running() {
@@ -1495,6 +1596,33 @@ impl ProxyEngine {
                 let _ = sysproxy::disable_system_proxy();
                 self.bus.info("系统代理已关闭");
             }
+        }
+        self.bus.notify_state();
+    }
+
+    pub async fn toggle_429_strategy(&self, enabled: bool) {
+        {
+            let mut cfg = self.config.write().unwrap();
+            cfg.enable_429_strategy = enabled;
+        }
+        self.save_config();
+        if self.is_running() {
+            if let Err(e) = self.reload_mihomo_runtime().await {
+                self.bus
+                    .error(format!("热切换 429 策略失败（请尝试重启代理）: {}", e));
+            } else if enabled {
+                if self.is_ca_installed() {
+                    self.bus.ok("429 拦截策略已开启（MITM 429 自动切换与透明重试已生效）");
+                } else {
+                    self.bus.warn_429("429 拦截策略已开启，但尚未安装根证书 CA，请点击「安装根证书 CA」以启用 HTTPS 拦截");
+                }
+            } else {
+                self.bus.info("429 拦截策略已关闭（已切换为纯 Mihomo 原生直通模式）");
+            }
+        } else if enabled {
+            self.bus.info("429 拦截策略已设为开启");
+        } else {
+            self.bus.info("429 拦截策略已设为关闭（纯 Mihomo 原生直通）");
         }
         self.bus.notify_state();
     }
@@ -1519,7 +1647,7 @@ impl ProxyEngine {
             active_cfg.mihomo_api_port = ap;
         }
         let effective_tun = active_cfg.enable_tun && is_elevated();
-        let enable_mitm = self.is_ca_installed();
+        let enable_mitm = active_cfg.enable_429_strategy && self.is_ca_installed();
 
         let has_chain_exit = active_cfg
             .chain_exit_source
@@ -1542,7 +1670,16 @@ impl ProxyEngine {
         fs::write(&runtime_path, runtime_yaml)?;
 
         api.reload_config(&runtime_path).await?;
+        let prev_bound = *self.runtime_bound_mixed_port.read().unwrap();
         *self.runtime_bound_mixed_port.write().unwrap() = Some(active_cfg.local_proxy_port);
+        // If the reload moved the mixed port (user edited local_proxy_port), keep the Windows
+        // system proxy pointing at the port that is actually alive now.
+        if self.is_running()
+            && active_cfg.enable_system_proxy
+            && prev_bound != Some(active_cfg.local_proxy_port)
+        {
+            let _ = sysproxy::enable_system_proxy(active_cfg.local_proxy_port);
+        }
         self.runtime_has_chain_exit
             .store(has_chain_exit, Ordering::SeqCst);
         self.runtime_tun_active

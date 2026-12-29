@@ -11,6 +11,7 @@ pub const OUTBOUND_GROUP_NAME: &str = "VERTEX-OUTBOUND";
 pub const CHAIN_EXIT_PROXY_NAME: &str = "VERTEX-CHAIN-EXIT";
 pub const POOL_RELAY_PROXY_NAME: &str = "VERTEX-POOL-RELAY";
 pub const MITM_PROXY_NAME: &str = "RUST-429-MITM";
+pub const VP429_TUN_DEVICE: &str = "VP429-TUN";
 
 #[derive(Debug, Clone)]
 pub struct ProxyNodeMeta {
@@ -1221,6 +1222,12 @@ pub fn generate_mihomo_config(
     // TUN block
     let mut tun = Mapping::new();
     tun.insert(Value::String("enable".into()), Value::Bool(enable_tun));
+    // Distinct adapter name so VP429's own Wintun NIC is never confused with FlClash / Clash
+    // Verge's default `Meta` adapter (other-VPN detection & orphan diagnostics rely on this).
+    tun.insert(
+        Value::String("device".into()),
+        Value::String(VP429_TUN_DEVICE.into()),
+    );
     tun.insert(
         Value::String("stack".into()),
         Value::String("mixed".into()),

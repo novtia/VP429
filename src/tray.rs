@@ -7,19 +7,24 @@ mod imp {
     use std::ptr::{null, null_mut};
     use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::{Arc, OnceLock};
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, HWND, LPARAM, LRESULT, POINT,
+        WPARAM,
+    };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+    use windows_sys::Win32::System::Threading::{
+        CreateMutexW, GetCurrentProcess, SetProcessWorkingSetSize,
+    };
     use windows_sys::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-        DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW, LoadIconW, PostQuitMessage,
-        RegisterClassW, SetForegroundWindow, ShowWindow, TrackPopupMenu, TranslateMessage,
-        IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, SW_HIDE, SW_RESTORE, SW_SHOW,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
-        WM_RBUTTONUP, WNDCLASSW,
+        DispatchMessageW, FindWindowW, GetCursorPos, GetMessageW, IsWindowVisible, LoadIconW,
+        PostQuitMessage, RegisterClassW, SetForegroundWindow, ShowWindow, TrackPopupMenu,
+        TranslateMessage, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, SW_HIDE, SW_RESTORE,
+        SW_SHOW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_COMMAND, WM_ENDSESSION,
+        WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_QUERYENDSESSION, WM_RBUTTONUP, WNDCLASSW,
     };
 
     const WM_TRAY_CALLBACK: u32 = WM_APP + 42;
@@ -30,10 +35,57 @@ mod imp {
 
     static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
     static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+    static INSTANCE_MUTEX: AtomicIsize = AtomicIsize::new(0);
     static WINDOW_VISIBLE: AtomicBool = AtomicBool::new(true);
     static TRAY_CTX: OnceLock<(Arc<ProxyEngine>, tokio::runtime::Handle)> = OnceLock::new();
 
+    pub fn acquire_single_instance() -> bool {
+        let name = wide("Local\\VP429_SingleInstance_Mutex");
+        for attempt in 0..8 {
+            unsafe {
+                let h = CreateMutexW(null(), 0, name.as_ptr());
+                if h.is_null() {
+                    return true;
+                }
+                if GetLastError() != ERROR_ALREADY_EXISTS {
+                    INSTANCE_MUTEX.store(h as isize, Ordering::SeqCst);
+                    return true;
+                }
+                CloseHandle(h);
+            }
+            if attempt < 7 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        // Another VP429 instance is actively running — bring its window to the foreground instead of spawning a duplicate.
+        let title = wide("VP429");
+        unsafe {
+            let hwnd = FindWindowW(null(), title.as_ptr());
+            if !hwnd.is_null() {
+                ShowWindow(hwnd, SW_SHOW);
+                ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
+            }
+        }
+        false
+    }
+
+    pub fn release_single_instance() {
+        let raw = INSTANCE_MUTEX.swap(0, Ordering::SeqCst);
+        if raw != 0 {
+            unsafe {
+                CloseHandle(raw as HANDLE);
+            }
+        }
+    }
+
     pub fn is_window_visible() -> bool {
+        let hwnd = MAIN_HWND.load(Ordering::Relaxed) as HWND;
+        if !hwnd.is_null() {
+            unsafe {
+                return IsWindowVisible(hwnd) != 0;
+            }
+        }
         WINDOW_VISIBLE.load(Ordering::Relaxed)
     }
 
@@ -154,10 +206,24 @@ mod imp {
                                 eng.shutdown().await;
                             });
                         }
+                        release_single_instance();
                         PostQuitMessage(0);
                         std::process::exit(0);
                     }
                     _ => {}
+                }
+                0
+            }
+            WM_QUERYENDSESSION => 1,
+            WM_ENDSESSION => {
+                if wparam != 0 {
+                    remove_tray_icon();
+                    if let Some((eng, rt)) = TRAY_CTX.get() {
+                        rt.block_on(async {
+                            eng.shutdown().await;
+                        });
+                    }
+                    release_single_instance();
                 }
                 0
             }
@@ -238,12 +304,24 @@ mod imp {
 mod imp {
     use crate::engine::ProxyEngine;
     use std::sync::Arc;
+    pub fn acquire_single_instance() -> bool {
+        true
+    }
+    pub fn release_single_instance() {}
     pub fn spawn_tray(_engine: Arc<ProxyEngine>, _rt: tokio::runtime::Handle) {}
     pub fn hide_to_tray() {}
     pub fn remove_tray_icon() {}
     pub fn is_window_visible() -> bool {
         true
     }
+}
+
+pub fn acquire_single_instance() -> bool {
+    imp::acquire_single_instance()
+}
+
+pub fn release_single_instance() {
+    imp::release_single_instance();
 }
 
 pub fn spawn_tray(engine: Arc<ProxyEngine>, rt: tokio::runtime::Handle) {

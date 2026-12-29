@@ -51,6 +51,7 @@ const INITIAL_STATE: FullStateDto = {
     mihomo_api_port: 19090,
     enable_system_proxy: true,
     enable_tun: true,
+    enable_429_strategy: true,
     enable_chain_proxy: false,
     chain_exit_source: null,
     chain_429_backoff_ms: 1500,

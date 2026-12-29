@@ -129,7 +129,13 @@ pub fn get_state(state: State<'_, AppState>) -> FullStateDto {
 
 #[tauri::command]
 pub async fn start_proxy(state: State<'_, AppState>) -> Result<(), String> {
-    state.engine.start().await.map_err(|e| e.to_string())
+    if let Err(e) = state.engine.start().await {
+        let msg = e.to_string();
+        state.engine.bus.error(format!("启动代理失败: {}", msg));
+        state.engine.bus.notify_state();
+        return Err(msg);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -206,6 +212,15 @@ pub async fn toggle_tun(state: State<'_, AppState>, enabled: bool) -> Result<(),
         ));
     }
     state.engine.bus.notify_state();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn toggle_429_strategy(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<(), String> {
+    state.engine.toggle_429_strategy(enabled).await;
     Ok(())
 }
 
@@ -435,8 +450,19 @@ pub async fn trigger_elevate(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
-    relaunch_as_admin().map_err(|e| e.to_string())?;
+    // Fully tear down THIS instance first (system proxy, mihomo, TUN, PID file) so the elevated
+    // instance that starts next can't have its fresh core killed by our late orphan cleanup.
     state.engine.shutdown().await;
+    crate::tray::release_single_instance();
+    if let Err(e) = relaunch_as_admin() {
+        // UAC cancelled: stay alive & usable.
+        let _ = crate::tray::acquire_single_instance();
+        state.engine.cancel_shutdown();
+        state.engine.bus.error(format!("{}", e));
+        state.engine.bus.notify_state();
+        return Err(e.to_string());
+    }
+    crate::tray::remove_tray_icon();
     app.exit(0);
     Ok(())
 }

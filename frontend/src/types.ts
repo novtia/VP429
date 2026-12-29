@@ -67,6 +67,7 @@ export interface AppConfigDto {
   mihomo_api_port: number;
   enable_system_proxy: boolean;
   enable_tun: boolean;
+  enable_429_strategy: boolean;
   enable_chain_proxy: boolean;
   chain_exit_source: ChainExitSource | null;
   chain_429_backoff_ms: number;

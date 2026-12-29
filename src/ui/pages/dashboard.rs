@@ -1407,22 +1407,34 @@ impl MainView {
                                                                             this.engine.clone();
                                                                         let rt = this.rt.clone();
                                                                         cx.spawn(async move |_, cx| {
+                                                                            // Tear down this instance first & hand over the single-instance lock,
+                                                                            // otherwise the elevated instance either gets its core killed by our
+                                                                            // late cleanup or gives up waiting for the mutex.
+                                                                            let eng_sd = eng.clone();
+                                                                            let _ = rt
+                                                                                .spawn(async move {
+                                                                                    eng_sd.shutdown().await;
+                                                                                })
+                                                                                .await;
+                                                                            crate::tray::release_single_instance();
                                                                             let res = rt
                                                                                 .spawn_blocking(crate::mihomo::relaunch_as_admin)
                                                                                 .await;
                                                                             match res {
                                                                                 Ok(Ok(())) => {
-                                                                                    let _ = rt
-                                                                                        .spawn(async move {
-                                                                                            eng.shutdown().await;
-                                                                                        })
-                                                                                        .await;
+                                                                                    crate::tray::remove_tray_icon();
                                                                                     let _ = cx.update(|cx| cx.quit());
                                                                                 }
                                                                                 Ok(Err(e)) => {
+                                                                                    let _ = crate::tray::acquire_single_instance();
+                                                                                    let _guard = rt.enter();
+                                                                                    eng.cancel_shutdown();
                                                                                     eng.bus.error(format!("{}", e));
                                                                                 }
                                                                                 Err(e) => {
+                                                                                    let _ = crate::tray::acquire_single_instance();
+                                                                                    let _guard = rt.enter();
+                                                                                    eng.cancel_shutdown();
                                                                                     eng.bus.error(format!("提权任务异常: {}", e));
                                                                                 }
                                                                             }

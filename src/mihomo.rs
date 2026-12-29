@@ -361,6 +361,7 @@ pub fn cleanup_orphan_mihomo_processes(
                         if exe_name.eq_ignore_ascii_case("mihomo.exe") {
                             let is_saved = saved_pid == Some(pid);
                             let mut is_vp429_bin = false;
+                            let mut path_known = false;
                             let qh = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
                             if !qh.is_null() {
                                 let mut buf = vec![0u16; 1024];
@@ -368,6 +369,7 @@ pub fn cleanup_orphan_mihomo_processes(
                                 if QueryFullProcessImageNameW(qh, 0, buf.as_mut_ptr(), &mut len)
                                     != 0
                                 {
+                                    path_known = true;
                                     let img = String::from_utf16_lossy(&buf[..len as usize]);
                                     let norm = img
                                         .to_ascii_lowercase()
@@ -380,7 +382,10 @@ pub fn cleanup_orphan_mihomo_processes(
                                 }
                                 CloseHandle(qh);
                             }
-                            if is_saved || is_vp429_bin {
+                            // A stale PID file alone is not proof (PIDs get reused, possibly by
+                            // another app's mihomo.exe); trust it only when the image path is
+                            // unreadable, otherwise require VP429's own binary path.
+                            if is_vp429_bin || (is_saved && !path_known) {
                                 candidate_pids.push(pid);
                             }
                         }
@@ -794,9 +799,28 @@ pub async fn detect_other_vpn_tun_async() -> Option<String> {
         }
         let text = String::from_utf8_lossy(&out.stdout);
         let vpn_tun_keywords = ["flclash", "meta tunnel", "clash", "sing-box"];
+        // `ipconfig` prints one block per adapter: an unindented header line followed by
+        // indented detail lines (incl. `Description ... : Meta Tunnel`). Evaluate per block so
+        // VP429's own adapter (`VP429-TUN`, also described as "Meta Tunnel") is skipped entirely.
+        let mut blocks: Vec<String> = Vec::new();
         for line in text.lines() {
-            let lower = line.to_ascii_lowercase();
-            if let Some(kw) = vpn_tun_keywords.iter().find(|&&kw| lower.contains(kw)) {
+            if line.trim().is_empty() {
+                continue;
+            }
+            let is_header = !line.starts_with(' ') && !line.starts_with('\t');
+            if is_header || blocks.is_empty() {
+                blocks.push(String::new());
+            }
+            if let Some(b) = blocks.last_mut() {
+                b.push_str(&line.to_ascii_lowercase());
+                b.push('\n');
+            }
+        }
+        for block in blocks {
+            if block.contains("vp429") {
+                continue;
+            }
+            if let Some(kw) = vpn_tun_keywords.iter().find(|&&kw| block.contains(kw)) {
                 return Some((*kw).to_string());
             }
         }

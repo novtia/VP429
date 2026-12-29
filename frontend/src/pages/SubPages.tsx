@@ -8,6 +8,8 @@ export const StrategyPage: React.FC<{ data: FullStateDto; onRefresh: () => void 
   data,
   onRefresh,
 }) => {
+  const strategyOn = data.config.enable_429_strategy ?? true;
+  const [autoRetry, setAutoRetry] = useState(data.config.auto_retry_on_429);
   const [cooldown, setCooldown] = useState(String(data.config.cooldown_seconds));
   const [retries, setRetries] = useState(String(data.config.max_retries));
   const [backoff, setBackoff] = useState(String(data.config.chain_429_backoff_ms));
@@ -17,11 +19,17 @@ export const StrategyPage: React.FC<{ data: FullStateDto; onRefresh: () => void 
   );
 
   useEffect(() => {
+    setAutoRetry(data.config.auto_retry_on_429);
     setCooldown(String(data.config.cooldown_seconds));
     setRetries(String(data.config.max_retries));
     setBackoff(String(data.config.chain_429_backoff_ms));
     setDomains(data.config.watch_domains.join(', '));
-  }, [data.config.cooldown_seconds, data.config.max_retries, data.config.chain_429_backoff_ms]);
+  }, [
+    data.config.auto_retry_on_429,
+    data.config.cooldown_seconds,
+    data.config.max_retries,
+    data.config.chain_429_backoff_ms,
+  ]);
 
   return (
     <div className="w-full h-full flex flex-col gap-3">
@@ -34,6 +42,19 @@ export const StrategyPage: React.FC<{ data: FullStateDto; onRefresh: () => void 
         </div>
         <div className="flex items-center gap-2">
           <button
+            onClick={() => api.toggle429Strategy(!strategyOn).then(onRefresh)}
+            className="hw-micro-btn h-[30px] px-3 rounded-[6px] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            title={strategyOn ? '点击关闭 429 拦截策略（切换为纯 Mihomo 直通）' : '点击开启 429 拦截策略'}
+          >
+            <span
+              className="w-2 h-2 rounded-full"
+              style={{ backgroundColor: strategyOn ? '#1f8a4c' : '#9c9a92' }}
+            />
+            <span className={strategyOn ? 'text-[#1f8a4c]' : 'text-[#78766e]'}>
+              {strategyOn ? '429 策略: 开启' : '429 策略: 已关闭'}
+            </span>
+          </button>
+          <button
             onClick={() => api.installCa().then(onRefresh)}
             className="hw-micro-btn h-[30px] px-3 rounded-[6px] text-xs font-semibold text-[#191918] cursor-pointer"
           >
@@ -45,7 +66,7 @@ export const StrategyPage: React.FC<{ data: FullStateDto; onRefresh: () => void 
                 .saveStrategy({
                   cooldownSeconds: parseInt(cooldown, 10) || 60,
                   maxRetries: parseInt(retries, 10) || 2,
-                  autoRetryOn429: data.config.auto_retry_on_429,
+                  autoRetryOn429: autoRetry,
                   watchDomains: domains
                     .split(/[,\n;]+/)
                     .map((s) => s.trim())
@@ -62,7 +83,86 @@ export const StrategyPage: React.FC<{ data: FullStateDto; onRefresh: () => void 
       </div>
 
       <div className="ceramic-panel flex-1 min-h-0 rounded-[12px] p-4 flex flex-col gap-3.5 overflow-y-auto nodes-scroll text-xs">
-        <div className="grid grid-cols-3 gap-3">
+        {/* Master 429 Strategy & Auto-Retry Switches */}
+        <div className="grid grid-cols-2 gap-3 pb-3 border-b border-[#e0ded6]">
+          <div className="hw-readout-bay rounded-[8px] px-3 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-semibold text-[#191918] flex items-center gap-1.5">
+                <span>429 拦截策略总开关</span>
+                <span
+                  className="text-[10px] font-mono px-1.5 py-0.5 rounded"
+                  style={{
+                    backgroundColor: strategyOn ? 'rgba(31,138,76,0.12)' : 'rgba(156,154,146,0.18)',
+                    color: strategyOn ? '#1f8a4c' : '#78766e',
+                  }}
+                >
+                  {strategyOn ? 'ACTIVE' : 'BYPASS'}
+                </span>
+              </div>
+              <div className="text-[11px] text-[#78766e] mt-0.5 truncate">
+                {strategyOn
+                  ? data.ca_installed
+                    ? '实时拦截监听域名 429 并自动切换节点'
+                    : '已开启，但需先安装根证书 CA 才能拦截 HTTPS'
+                  : '已关闭：纯 Mihomo 原生直通，不进行 MITM 拦截'}
+              </div>
+            </div>
+            <button
+              onClick={() => api.toggle429Strategy(!strategyOn).then(onRefresh)}
+              className="shrink-0 w-10 h-5 rounded-full transition-colors relative cursor-pointer"
+              style={{ backgroundColor: strategyOn ? '#e84c1e' : '#c6c3b8' }}
+              aria-label="切换 429 拦截策略"
+            >
+              <span
+                className="block w-4 h-4 rounded-full bg-white shadow transition-transform absolute top-0.5"
+                style={{ transform: strategyOn ? 'translateX(22px)' : 'translateX(2px)' }}
+              />
+            </button>
+          </div>
+
+          <div
+            className={`hw-readout-bay rounded-[8px] px-3 py-2.5 flex items-center justify-between gap-3 transition-opacity ${
+              strategyOn ? '' : 'opacity-55'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-[#191918]">命中 429 自动透明重试</div>
+              <div className="text-[11px] text-[#78766e] mt-0.5 truncate">
+                {autoRetry
+                  ? '切节点后自动重放原请求，客户端无感返回 200'
+                  : '仅后台切换下一节点，原请求直接返回 429'}
+              </div>
+            </div>
+            <button
+              onClick={() => {
+                const next = !autoRetry;
+                setAutoRetry(next);
+                api
+                  .saveStrategy({
+                    cooldownSeconds: parseInt(cooldown, 10) || 60,
+                    maxRetries: parseInt(retries, 10) || 2,
+                    autoRetryOn429: next,
+                    watchDomains: domains
+                      .split(/[,\n;]+/)
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                    chainBackoffMs: parseInt(backoff, 10) || 1500,
+                  })
+                  .then(onRefresh);
+              }}
+              className="shrink-0 w-10 h-5 rounded-full transition-colors relative cursor-pointer"
+              style={{ backgroundColor: autoRetry ? '#1f8a4c' : '#c6c3b8' }}
+              aria-label="切换 429 自动透明重试"
+            >
+              <span
+                className="block w-4 h-4 rounded-full bg-white shadow transition-transform absolute top-0.5"
+                style={{ transform: autoRetry ? 'translateX(22px)' : 'translateX(2px)' }}
+              />
+            </button>
+          </div>
+        </div>
+
+        <div className={`grid grid-cols-3 gap-3 transition-opacity ${strategyOn ? '' : 'opacity-55'}`}>
           <div>
             <div className="text-[11px] text-[#78766e] mb-1">429 冷却时长 (秒)</div>
             <input
